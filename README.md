@@ -69,8 +69,27 @@ ORCID mode reads your works and their DOIs, looks up the author lists on Crossre
 
 ## Reproduce the article figures
 
+Figures 1 and 3 (from the author's curated list):
+
 ```
 python3 pubfingerprint.py --csv examples/example_Gossmann_49plus1.csv --me "Toni I. Gossmann" --out example_output/Gossmann --centre "49 + 1\npapers"
+```
+
+Figure 2 (two records built the same way from ORCID; the second record is shown in the article with permission):
+
+```
+python3 pubfingerprint.py --orcid 0000-0001-6609-4116 --out results/gossmann
+python3 pubfingerprint.py --orcid 0000-0001-9093-2108 --out results/waxman
+python3 two_records.py example_output/two_records \
+  "T. I. Gossmann=results/gossmann_from_orcid.csv=Gossmann, T|Goßmann, T" \
+  "D. Waxman=results/waxman_from_orcid.csv=Waxman, D"
+```
+
+ORCID, Crossref and OpenAlex are live sources, so the result can differ slightly from the published figure (records retrieved on 24 November and 10 December 2026). `two_records.py` works for any two or more records; show other people's records only with their consent.
+
+Further analyses from the development of the method (simulated archetypes, robustness, temporal structure):
+
+```
 python3 simulate_archetypes.py simulated
 python3 compare_records.py example_output/comparison \
   "This record (real)=examples/example_Gossmann_49plus1.csv=Toni I. Gossmann" \
@@ -106,6 +125,7 @@ python3 robustness.py examples/example_Gossmann_openalex.csv "Toni I. Gossmann" 
 - `publication_map.py`: draws the connection map on its own, and also contains the ORCID/Crossref import
 - `simulate_archetypes.py`: simulates the four illustrative 50-paper records. These are simulated data, not real people
 - `compare_records.py`: draws diversity profiles and role mixes side by side
+- `two_records.py`: compares two or more records built the same way from ORCID (Figure 2 of the article)
 - `robustness.py`: tests sensitivity to the resolution of your research-line classification, and runs a permutation null model (1000 shuffles of line labels, group sizes preserved) for how well your lines align with the co-authorship network
 - `openalex_topics.py`: adds an independent topic classification from OpenAlex (domain, field, subfield, topic) to your CSV, based on the DOIs. Needs internet access. Then run `robustness.py` with `line_openalex_subfield` and `line_openalex_topic`
 - `simulate_temporal.py`: simulates two careers with identical topic diversity, one sequential and one parallel, and shows how the temporal profile tells them apart
@@ -124,6 +144,8 @@ ORCID records often contain entries without a DOI. In the records we tested, abo
 1. **set aside copies**: an entry without a DOI whose title matches an entry with a DOI (at least 90% of title words in common, same year ±1) is not counted as missing;
 2. **look up the DOI by title** in Crossref for the remaining entries: a DOI is used only if the ORCID holder's family name is among the authors, at least 85% of title words agree, and the year agrees within one; titles with fewer than three words are not looked up. Such works are marked `found by title (Crossref)` in the `doi_source` column of the CSV and listed on the web page, so they can be checked and added to ORCID;
 3. **report the rest** separately: works for which no DOI could be found, and articles that OpenAlex attributes to the same ORCID iD but that are not on the ORCID record. The latter are shown but never included, because OpenAlex sometimes attributes papers to the wrong person.
+
+Entries listed on ORCID only under a preprint DOI or an older DOI are handled too. The command line follows Crossref's link from a preprint to its published version. The web version asks OpenAlex, which merges such DOIs into the current record; it lists these works on the page with their current DOI, so it can be added to ORCID, and reports a preprint entry next to its listed journal article as a second entry rather than as missing.
 
 **How accurate is the title look-up?** We tested it on two records by hiding the DOIs of all works that have one and looking them up by title (December 2026). Of 165 works, 163 got exactly their own DOI back. One title was too short to look up ("Marmota marmota"), and one 1990 correction was given the DOI of the 1989 paper it corrects, which has the same title. No work got the DOI of an unrelated paper. The test also showed why two details matter: names with ß, umlauts or accents are sent to Crossref in plain letters (Crossref finds "Gossmann" but not "Goßmann"), and a published version is preferred over a preprint with the same title.
 
