@@ -117,9 +117,19 @@ Licence: MIT.
 
 Records of any length are analysed in full; nothing is truncated. For readability only, figures show the 7 largest research lines by name and pool the rest as "Other (n lines)"; diversity is always computed on all lines. Above 120 papers the connection map shows research lines as nodes (size = papers, bands = shared co-authors between lines) instead of single papers.
 
+## Works without a DOI, and works missing from ORCID
+
+ORCID records often contain entries without a DOI. In the records we tested, about half of them were copies of works already listed with a DOI (typically imported from repository indexes such as BASE), and most of the rest were real papers whose DOI had never been added. Both the web version and the command line therefore:
+
+1. **set aside copies**: an entry without a DOI whose title matches an entry with a DOI (at least 90% of title words in common, same year ±1) is not counted as missing;
+2. **look up the DOI by title** in Crossref for the remaining entries: a DOI is used only if the ORCID holder's family name is among the authors, at least 85% of title words agree, and the year agrees within one; titles with fewer than three words are not looked up. Such works are marked `found by title (Crossref)` in the `doi_source` column of the CSV and listed on the web page, so they can be checked and added to ORCID;
+3. **report the rest** separately: works for which no DOI could be found, and articles that OpenAlex attributes to the same ORCID iD but that are not on the ORCID record. The latter are shown but never included, because OpenAlex sometimes attributes papers to the wrong person.
+
+**How accurate is the title look-up?** We tested it on two records by hiding the DOIs of all works that have one and looking them up by title (December 2026). Of 165 works, 163 got exactly their own DOI back. One title was too short to look up ("Marmota marmota"), and one 1990 correction was given the DOI of the 1989 paper it corrects, which has the same title. No work got the DOI of an unrelated paper. The test also showed why two details matter: names with ß, umlauts or accents are sent to Crossref in plain letters (Crossref finds "Gossmann" but not "Goßmann"), and a published version is preferred over a preprint with the same title.
+
 ## Known limitations of automatically retrieved metadata
 
-- **Completeness:** ORCID mode finds only works on your ORCID record that have a DOI. In the demonstration record, ORCID first returned 42 of 49 journal articles; the rest were missing from the record or listed only as preprints. Check `*_from_orcid.csv` against your own list.
+- **Completeness:** the profile can only include works on the ORCID record (with a DOI, or whose DOI can be found by title; see above). Check the report and `*_from_orcid.csv` against your own list, and add missing works to ORCID.
 - **Author lists:** Crossref sometimes lists consortium members as authors, which inflates co-author counts for consortium papers. Group names ("… Consortium") are removed automatically; individual consortium members are not.
 - **Byline roles:** first, last and corresponding position are proxies for contribution; conventions differ between fields (alphabetical order, consortium papers) and corresponding authors are missing for some papers in OpenAlex, which shifts papers into the 'middle author' category.
 - **Roles and places:** ORCID and Crossref do not record corresponding authors, countries or institutions; these come from OpenAlex, whose affiliation and corresponding-author data are incomplete for some papers (the script reports for how many it found them). Shared first authorship and approaches are never retrieved automatically.
@@ -143,6 +153,13 @@ Records of any length are analysed in full; nothing is truncated. For readabilit
 If you use this software, please cite the article and the archived release (see `CITATION.cff`).
 
 Author: Toni I. Gossmann, TU Dortmund University, ORCID [0000-0001-6609-4116](https://orcid.org/0000-0001-6609-4116).
+
+## Reporting problems
+
+If a profile looks wrong, the software fails, or works are missing that should be there, please
+[open an issue](https://github.com/tgossmann/pubfingerprint/issues), or use the email link at the foot of the
+[website](https://tgossmann.github.io/pubfingerprint/). The ORCID iD and a short description help;
+please do not send other people's data without their consent.
 
 ## Licence
 
