@@ -4,7 +4,7 @@ title: "pubfingerprint: describing a publication record without ranking it"
 version: 1.1.0
 date-released: 2026-12-11
 license: MIT
-doi: "10.5281/zenodo.24541213"
+doi: "10.5281/zenodo.24541212"
 repository-code: "https://github.com/tgossmann/pubfingerprint"
 url: "https://tgossmann.github.io/pubfingerprint/"
 authors:
