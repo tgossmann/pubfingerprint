@@ -37,7 +37,7 @@ Output: <out>.png, <out>.pdf, <out>.svg and <out>_links.csv (default out = publi
 
 Licence: MIT. Originally written for Gossmann, "Forty-nine plus one" (2026).
 """
-import argparse, csv, os, itertools, json, math, re, sys, time, unicodedata, urllib.request, urllib.error
+import argparse, csv, os, itertools, json, math, re, sys, time, unicodedata, urllib.parse, urllib.request, urllib.error
 from collections import Counter, defaultdict
 
 PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
@@ -148,6 +148,100 @@ def check_orcid(text):
     return "-".join(s[i:i + 4] for i in range(0, 16, 4))
 
 
+# ---------------------------------------------------------------- ORCID works without a DOI
+# Many ORCID records hold works without a DOI. About half of them are usually copies of works that
+# are already listed with a DOI (imported from repository indexes such as BASE); the rest are often
+# real papers whose DOI was never added. The functions below (1) set aside such copies, (2) look up
+# the DOI of the rest in Crossref by title, and (3) list the works that cannot be used. They are shared
+# by the command line (from_orcid) and the web version (web_adapter.py), so both give the same result.
+
+TITLE_MATCH = 0.85    # share of title words in common needed to accept a Crossref match
+DUPLICATE_MATCH = 0.9 # share of title words in common for an entry to count as a copy of another
+
+
+def norm_title(t):
+    t = re.sub(r"<[^>]+>", " ", str(t or "")).lower()
+    for a, b in (("ß", "ss"), ("æ", "ae"), ("œ", "oe"), ("ø", "o"), ("ł", "l"), ("đ", "d"), ("ı", "i")):
+        t = t.replace(a, b)           # letters that Unicode does not decompose (Goßmann = Gossmann)
+    t = "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c))   # é -> e
+    t = re.sub(r"^\s*\[(review|book review)\]\s*", "", t)
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+def title_similarity(a, b):
+    """Words in common divided by the number of words in the longer title (0 to 1)."""
+    a, b = set(norm_title(a).split()), set(norm_title(b).split())
+    return len(a & b) / max(len(a), len(b)) if a and b else 0.0
+
+
+def _years_close(y1, y2):
+    return not y1 or not y2 or abs(int(y1) - int(y2)) <= 1
+
+
+def sort_no_doi(entries):
+    """entries: [(title, year, [dois])], one per ORCID work group.
+    Returns (copies, to_look_up): entries without a DOI that copy an entry with a DOI (or an earlier entry
+    without one), and the distinct entries without a DOI whose DOI is worth looking up."""
+    with_doi = [(t, y) for t, y, d in entries if d]
+    copies, look_up, seen = [], [], []
+    for t, y, d in entries:
+        if d:
+            continue
+        twin = next((u for u, v in with_doi if title_similarity(t, u) >= DUPLICATE_MATCH and _years_close(y, v)), None)
+        if twin is None:
+            twin = next((u for u, v in seen if title_similarity(t, u) >= DUPLICATE_MATCH and _years_close(y, v)), None)
+        if twin is not None:
+            copies.append(t)
+        else:
+            seen.append((t, y)); look_up.append((t, y))
+    return copies, look_up
+
+
+def crossref_title_query(title, family, mailto=""):
+    q = urllib.parse.urlencode({"rows": 5, "query.bibliographic": re.sub(r"^\s*\[[^\]]*\]\s*", "", title),
+                                "query.author": norm_title(family) or family, "select": "DOI,title,author,published,issued,container-title,type",
+                                **({"mailto": mailto} if mailto else {})})
+    return "https://api.crossref.org/works?" + q
+
+
+def pick_crossref_match(items, title, year, family):
+    """The Crossref record that matches an ORCID title, or None. A match needs the ORCID holder's family name
+    among the authors, a near-identical title and the same year (plus or minus one). Among such records a
+    published version is preferred over a preprint, then the closest title wins."""
+    fam = norm_title(family)
+    best = None
+    for it in items or []:
+        if not any(norm_title(a.get("family", "")) == fam for a in it.get("author") or []):
+            continue
+        t = (it.get("title") or [""])[0]
+        s = title_similarity(t, title)
+        dp = ((it.get("published") or it.get("issued") or {}).get("date-parts") or [[None]])[0]
+        if s >= TITLE_MATCH and _years_close(year, dp[0] if dp else None):
+            # a published version beats a preprint with the same title (bioRxiv, EcoEvoRxiv, arXiv …)
+            published = not _is_preprint(it["DOI"], it.get("type", "")) and it.get("type", "") != "posted-content"
+            key = (published, s)
+            if best is None or key > best[0]:
+                best = (key, dict(doi=it["DOI"].lower(), title=t, year=dp[0] if dp else None,
+                                  journal=(it.get("container-title") or [""])[0], similarity=round(s, 2)))
+    return best[1] if best else None
+
+
+def not_in_orcid(openalex_works, orcid_titles, orcid_dois):
+    """Articles that OpenAlex attributes to the ORCID holder but that are not on the ORCID record
+    (compared by DOI and by title). Shown to the user only: OpenAlex can attribute papers to the wrong person."""
+    dois = {d.lower() for d in orcid_dois}
+    out = []
+    for w in openalex_works or []:
+        d = re.sub(r"^https?://doi\.org/", "", (w.get("doi") or "")).lower()
+        if (w.get("type") or "") not in ("article", "review", "letter") or not d or d in dois:
+            continue
+        t = w.get("title") or ""
+        if any(title_similarity(t, u) >= DUPLICATE_MATCH for u in orcid_titles):
+            continue
+        out.append(dict(year=w.get("publication_year"), title=t, doi=d))
+    return sorted(out, key=lambda x: (x["year"] or 0, x["title"]))
+
+
 def from_orcid(orcid, mailto="", include_preprints=False):
     """Read the works on a public ORCID record and fetch their author lists from Crossref.
 
@@ -165,18 +259,39 @@ def from_orcid(orcid, mailto="", include_preprints=False):
         return cr.get("message") if cr else None
 
     papers, skipped, dropped, replaced = [], [], [], []
+    entries = []
     for g in data.get("group", []):
         # a group can hold several versions of one work: collect every DOI, published ones first
-        dois, title = [], ""
+        dois, title, year = [], "", None
         for ws in g.get("work-summary", []) or []:
             title = title or (((ws.get("title") or {}).get("title") or {}).get("value") or "")
+            year = year or (((ws.get("publication-date") or {}).get("year") or {}).get("value"))
             for eid in ((ws.get("external-ids") or {}).get("external-id") or []):
                 if (eid.get("external-id-type") or "").lower() == "doi":
                     d = (eid.get("external-id-value") or "").strip()
                     if d and d.lower() not in [x.lower() for x in dois]:
                         dois.append(d)
-        if not dois:
-            skipped.append(title); continue
+        entries.append((title, year, dois))
+
+    # works without a DOI: set aside copies of listed works, look up the DOI of the rest by title
+    copies, look_up = sort_no_doi(entries)
+    by_title, no_doi = {}, []
+    if look_up:
+        family = orcid_names(orcid, mailto)[2]
+        print(f"ORCID: {len(look_up)} works without a DOI; looking them up in Crossref by title…")
+        for t, y in look_up:
+            hit = None
+            if family and len(norm_title(t).split()) >= 3:      # too short a title cannot be matched safely
+                cr = _get_json(crossref_title_query(t, family, mailto), ua)
+                time.sleep(0.3)
+                hit = pick_crossref_match(((cr or {}).get("message") or {}).get("items"), t, y, family)
+            if hit:
+                by_title[hit["doi"]] = t
+            else:
+                no_doi.append(t)
+        entries = [e for e in entries if e[2]] + [(t, None, [d]) for d, t in by_title.items()]
+
+    for title, _, dois in entries:
         dois.sort(key=lambda d: _is_preprint(d))
         # try the DOIs in turn: a group can also hold DOIs of data sets, supplements or reviews
         doi, m = None, None
@@ -214,7 +329,8 @@ def from_orcid(orcid, mailto="", include_preprints=False):
             skipped.append(title); continue
         papers.append(dict(id=None, year=int(year), title=ttl,
                            journal=(m.get("container-title") or [""])[0], line="", authors=authors, doi=doi,
-                           type=m.get("type", "")))
+                           type=m.get("type", ""),
+                           extra={"doi_source": "found by title (Crossref)"} if doi.lower() in by_title else {}))
     # the same work can still appear in two groups: keep one per DOI and per title
     seen, uniq = set(), []
     for p in sorted(papers, key=lambda p: (_is_preprint(p["doi"], p["type"]), p["year"])):
@@ -227,11 +343,50 @@ def from_orcid(orcid, mailto="", include_preprints=False):
     if dropped:
         print(f"  {len(dropped)} works left out (use --include-preprints to keep preprints):")
         for d in dropped: print("    - " + d)
+    if copies:
+        print(f"  {len(copies)} ORCID entries without a DOI are copies of works listed with a DOI and were set aside.")
+    if by_title:
+        print(f"  {len(by_title)} DOIs were found in Crossref by title (marked 'found by title' in the CSV):")
+        for d, t in by_title.items(): print(f"    - {t[:60]}  ->  {d}")
+    if no_doi:
+        print(f"  {len(no_doi)} works have no DOI that could be found and are left out:")
+        for s in no_doi: print("    - " + (s or "(untitled)")[:70])
     if skipped:
-        print(f"  {len(skipped)} ORCID works had no DOI or no Crossref author list and were skipped:")
+        print(f"  {len(skipped)} works had no Crossref author list and were skipped:")
         for s in skipped: print("    - " + (s or "(untitled)")[:70])
-    print("  Works missing from your ORCID record are missing here too: add them to the CSV.")
+    missing = not_in_orcid(openalex_author_works(orcid, mailto), [e[0] for e in entries] + copies,
+                           [d for e in entries for d in e[2]])
+    if missing:
+        print(f"  OpenAlex lists {len(missing)} further article(s) under this ORCID iD that are not on the ORCID record.")
+        print("  They are NOT included (OpenAlex sometimes attributes papers to the wrong person); add them to ORCID if they are yours:")
+        for m_ in missing: print(f"    - {m_['year']}  {m_['title'][:60]}  (doi:{m_['doi']})")
+    print("  Works missing from your ORCID record are missing here too: add them to ORCID or to the CSV.")
+    global LAST_ORCID_REPORT
+    LAST_ORCID_REPORT = dict(copies=copies, found_by_title=[dict(title=t, doi=d) for d, t in by_title.items()],
+                             no_doi=no_doi, not_in_orcid=missing, kept=len(uniq))
     return uniq
+
+
+LAST_ORCID_REPORT = {}
+
+
+def openalex_author_works(orcid, mailto="", max_pages=5):
+    """Works that OpenAlex attributes to the author with this ORCID iD (DOI, title, year, type only)."""
+    ua = {"User-Agent": f"publication_map/1.0 (mailto:{mailto})" if mailto else "publication_map/1.0"}
+    m = f"&mailto={urllib.parse.quote(mailto)}" if mailto else ""
+    a = _get_json(f"https://api.openalex.org/authors/orcid:{orcid}" + ("?" + m[1:] if m else ""), ua)
+    if not a or not a.get("id"):
+        return []
+    aid, works, cursor = a["id"].rsplit("/", 1)[-1], [], "*"
+    for _ in range(max_pages):
+        j = _get_json(f"https://api.openalex.org/works?filter=author.id:{aid}&per-page=200&cursor={cursor}"
+                      f"&select=doi,title,publication_year,type{m}", ua)
+        res = (j or {}).get("results") or []
+        works += res
+        cursor = (j or {}).get("meta", {}).get("next_cursor")
+        if not res or not cursor:
+            break
+    return works
 
 
 
