@@ -80,7 +80,28 @@ onmessage = async (ev) => {
     if (!works || !(works.group || []).length)
       throw new Error(`The ORCID record ${orcid} exists but shows no public works. Works must be added to the record and set to "Everyone" (public) to appear here.`);
     py.globals.set("works_json", JSON.stringify(works));
-    const dois = py.runPython("import json; json.dumps(wa.all_dois(json.loads(works_json)))");
+    py.globals.set("person_json", JSON.stringify(person || {}));
+    py.globals.set("mailto", mailto || "");
+    // Works without a DOI: set aside copies of listed works, then look up the DOI of the rest in Crossref by title
+    const plan = JSON.parse(py.runPython("import json; json.dumps(wa.lookup_plan(json.loads(works_json), json.loads(person_json), mailto))"));
+    const answers = [];
+    for (let i = 0; i < plan.queries.length; i++) {
+      say(`Works without a DOI: looking up ${i + 1} of ${plan.queries.length} by title in Crossref…`);
+      let items = null;
+      if (!demo) {
+        try { const j = await getJSON(plan.queries[i].url); items = (j && j.message && j.message.items) || []; } catch (e) { items = null; }
+        await new Promise((res) => setTimeout(res, 250));   // be polite to Crossref
+      }
+      answers.push(items);
+    }
+    py.globals.set("plan_json", JSON.stringify(plan));
+    py.globals.set("answers_json", JSON.stringify(answers));
+    py.runPython(`
+_found, _details, _missing = wa.accept_matches(json.loads(plan_json), json.loads(answers_json))
+lookup = dict(copies=json.loads(plan_json)["copies"], details=_details, missing=_missing)
+found = _found
+`);
+    const dois = py.runPython("json.dumps(wa.all_dois(json.loads(works_json), found))");
     const list = JSON.parse(dois);
     if (!list.length) throw new Error(`The ORCID record ${orcid} lists works, but none of them has a DOI. The profile is built from DOIs, so add them to the works on ORCID and try again.`);
     if (phone && list.length > 150)
@@ -98,15 +119,31 @@ onmessage = async (ev) => {
     }
     if (!demo && failed && !oa.length)
       throw new Error("Could not reach OpenAlex, which supplies the author lists. Please try again in a few minutes.");
+    // Completeness check: articles OpenAlex attributes to this ORCID iD that are not on the ORCID record (shown, not used)
+    let authorWorks = [];
+    if (!demo) {
+      say("Checking OpenAlex for articles missing from the ORCID record…");
+      try {
+        const m = mailto ? `&mailto=${encodeURIComponent(mailto)}` : "";
+        const a = await getJSON(`https://api.openalex.org/authors/orcid:${orcid}` + (mailto ? `?mailto=${encodeURIComponent(mailto)}` : ""));
+        let cursor = "*";
+        for (let k = 0; a && a.id && cursor && k < 5; k++) {
+          const j = await getJSON(`https://api.openalex.org/works?filter=author.id:${a.id.split("/").pop()}&per-page=200&cursor=${cursor}&select=doi,title,publication_year,type${m}`);
+          authorWorks.push(...((j && j.results) || []));
+          cursor = j && j.results && j.results.length ? j.meta.next_cursor : null;
+        }
+      } catch (e) { authorWorks = []; }   // the check is optional: the profile does not depend on it
+    }
     say("Computing the profile (large records can take a minute or two)…");
-    py.globals.set("person_json", JSON.stringify(person || {}));
     py.globals.set("oa_json", JSON.stringify(oa));
+    py.globals.set("author_works_json", JSON.stringify(authorWorks));
     py.globals.set("orcid", orcid);
     py.globals.set("incl", !!includePreprints);
     py.globals.set("say", say);
     const report = await py.runPythonAsync(`
 import json, io, contextlib, os
-papers, me, display, report = wa.build_papers(orcid, json.loads(person_json), json.loads(works_json), json.loads(oa_json), incl)
+papers, me, display, report = wa.build_papers(orcid, json.loads(person_json), json.loads(works_json), json.loads(oa_json), incl,
+                                              found=found, lookup=lookup, author_works=json.loads(author_works_json))
 if not papers:
     raise ValueError("None of the ORCID works could be matched to a peer-reviewed article in OpenAlex.")
 os.makedirs("/out", exist_ok=True)

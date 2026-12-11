@@ -29,6 +29,8 @@
   .fine { font-size: 13px; color: var(--muted); margin: 0; }
   #status { margin: 18px 2px; min-height: 24px; color: var(--ink2); display: flex; gap: 10px; align-items: center; }
   #status.err { color: #b3261e; }
+  ul.tally { margin: 6px 0 8px 18px; padding: 0; }
+  #report details { margin: 4px 0; }
   #note { display: none; margin: 4px 2px 0; padding: 10px 12px; border-radius: 8px; background: #f6f1e4; color: var(--ink2); font-size: 14px; }
   .spin { width: 16px; height: 16px; border: 2px solid #cfcdc7; border-top-color: var(--accent); border-radius: 50%; animation: s 0.9s linear infinite; }
   @keyframes s { to { transform: rotate(360deg); } }
@@ -97,11 +99,13 @@
     and read it together with the person's own account of their work.</p>
 
   <footer>
-    pubfingerprint · open source (MIT) · data from <a href="https://orcid.org">ORCID</a> and <a href="https://openalex.org">OpenAlex</a>.
-    The profile is only as complete as the ORCID record: works without a DOI or missing from ORCID do not appear.
+    pubfingerprint · open source (MIT) · data from <a href="https://orcid.org">ORCID</a>, <a href="https://www.crossref.org">Crossref</a> and <a href="https://openalex.org">OpenAlex</a>.
+    The profile is only as complete as the ORCID record: works missing from ORCID do not appear, and works without a DOI appear only if their DOI can be found by title.
     Shared first authorship cannot be retrieved automatically. For full control, download the CSV, correct or complete it,
     and run the command-line version.
     <br>Citation: Gossmann TI (2026) Reading scientific careers without ranking them.
+    <br>Found a problem or a profile that looks wrong? Please <a href="https://github.com/tgossmann/pubfingerprint/issues">open an issue on GitHub</a>
+    or <a href="#" id="contact">send an email</a>.
   </footer>
 </main>
 
@@ -141,12 +145,25 @@ function show(rep, files, orcid) {
     tile(`${rep.temporal.switches}`, `topic switches (random order ${rep.temporal.random_order_95[0]}–${rep.temporal.random_order_95[1]})`),
     tile(rep.roles.length ? rep.roles[rep.roles.length - 1].label.replace("mostly ", "") : "–", `role, ${rep.roles.length ? rep.roles[rep.roles.length - 1].period : ""}`),
   ].join("");
-  const left = [["no DOI", rep.no_doi], ["not found in OpenAlex", rep.not_in_openalex], ["preprints without a published version", rep.preprints], ["corrections or errata", rep.corrections]]
-    .filter(([, l]) => l && l.length);
-  $("report").innerHTML = `Recognised on <b>${rep.recognised} of ${rep.kept}</b> works (as ${esc(rep.me.slice(0, 4).join("; "))}).
-    ${left.length ? `Left out: ${left.map(([k, l]) => `${l.length} ${k}`).join(", ")}.
-      <details><summary>Show left-out works</summary><ul>${left.map(([k, l]) => l.map((t) => `<li>${esc(t || "(untitled)")} <i>(${k})</i></li>`).join("")).join("")}</ul></details>` : "Nothing was left out."}
-    Works missing from the ORCID record cannot appear here.`;
+  // What was used, set aside and left out, so that a long "left out" list is not mistaken for missing papers
+  const L = (l) => (l || []).length;
+  const li = (l, f) => (l || []).map((x) => `<li>${f(x)}</li>`).join("");
+  const left = [["without a DOI that could be found", rep.no_doi], ["not found in OpenAlex", rep.not_in_openalex],
+                ["preprints without a published version", rep.preprints], ["corrections or errata", rep.corrections]].filter(([, l]) => L(l));
+  const nLeft = left.reduce((s, [, l]) => s + L(l), 0);
+  $("report").innerHTML = `<b>The profile is based on ${rep.kept} works</b>, recognised as ${esc(rep.me.slice(0, 4).join("; "))} on ${rep.recognised} of them.
+    The ORCID record has ${rep.orcid_entries} entries:
+    <ul class="tally">
+      <li><b>${rep.kept}</b> used${L(rep.found_by_title) ? `, including <b>${L(rep.found_by_title)}</b> whose DOI was missing on ORCID and was found in Crossref by title` : ""}</li>
+      ${L(rep.copies) ? `<li><b>${L(rep.copies)}</b> set aside as copies of works already listed with a DOI (often imported from repository indexes)</li>` : ""}
+      ${nLeft ? `<li><b>${nLeft}</b> left out: ${left.map(([k, l]) => `${L(l)} ${k}`).join(", ")}</li>` : ""}
+    </ul>
+    ${L(rep.found_by_title) ? `<details><summary>DOIs found by title (${L(rep.found_by_title)}): please check, and consider adding them to ORCID</summary><ul>${li(rep.found_by_title, (x) => `${esc(x.orcid_title)} → <a href="https://doi.org/${esc(x.doi)}" target="_blank" rel="noopener">${esc(x.doi)}</a>`)}</ul></details>` : ""}
+    ${nLeft ? `<details><summary>Works left out (${nLeft})</summary><ul>${left.map(([k, l]) => li(l, (t) => `${esc(t || "(untitled)")} <i>(${k})</i>`)).join("")}</ul></details>` : ""}
+    ${L(rep.copies) ? `<details><summary>Copies set aside (${L(rep.copies)})</summary><ul>${li(rep.copies, (t) => esc(t || "(untitled)"))}</ul></details>` : ""}
+    ${L(rep.not_in_orcid) ? `<details open><summary><b>OpenAlex lists ${L(rep.not_in_orcid)} further article(s) under this ORCID iD that are not on the ORCID record</b></summary>
+      <p>They are not included, because OpenAlex sometimes attributes papers to the wrong person. If they are yours, add them to ORCID and run the profile again.</p>
+      <ul>${li(rep.not_in_orcid, (x) => `${x.year || ""} ${esc(x.title)} (<a href="https://doi.org/${esc(x.doi)}" target="_blank" rel="noopener">${esc(x.doi)}</a>)`)}</ul></details>` : ""}`;
   const P = orcid + "_";
   $("dl").innerHTML = [
     files[P + "profile.pdf"] && `<a class="primary" download="${P}profile.pdf" href="${blob(P + "profile.pdf", "application/pdf")}">Download the two-page profile (PDF)</a>`,
@@ -211,6 +228,12 @@ $("f").addEventListener("submit", (e) => {
   $("orcid").removeAttribute("aria-invalid");
   $("orcid").value = res.id;
   start(res.id, false);
+});
+// The address is assembled only on click, so it never appears in the page source for crawlers.
+$("contact").addEventListener("click", (e) => {
+  e.preventDefault();
+  const u = ["toni", "gossmann"].join("."), d = ["tu-dortmund", "de"].join(".");
+  window.location.href = "mai" + "lto:" + u + "\u0040" + d + "?subject=pubfingerprint";
 });
 $("demo").addEventListener("click", () => { $("orcid").value = "0000-0001-6609-4116"; start("0000-0001-6609-4116", true); });
 </script>
