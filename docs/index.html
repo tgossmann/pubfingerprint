@@ -154,12 +154,15 @@ function show(rep, files, orcid) {
   $("report").innerHTML = `<b>The profile is based on ${rep.kept} works</b>, recognised as ${esc(rep.me.slice(0, 4).join("; "))} on ${rep.recognised} of them.
     The ORCID record has ${rep.orcid_entries} entries:
     <ul class="tally">
-      <li><b>${rep.kept}</b> used${L(rep.found_by_title) ? `, including <b>${L(rep.found_by_title)}</b> whose DOI was missing on ORCID and was found in Crossref by title` : ""}</li>
+      <li><b>${rep.kept}</b> used${L(rep.found_by_title) ? `, including <b>${L(rep.found_by_title)}</b> whose DOI was missing on ORCID and was found in Crossref by title` : ""}${L(rep.journal_version) ? `${L(rep.found_by_title) ? " and" : ", including"} <b>${L(rep.journal_version)}</b> listed on ORCID only under another DOI (a preprint or an older DOI), whose current record was found in OpenAlex` : ""}</li>
       ${L(rep.copies) ? `<li><b>${L(rep.copies)}</b> set aside as copies of works already listed with a DOI (often imported from repository indexes)</li>` : ""}
+      ${L(rep.duplicates) ? `<li><b>${L(rep.duplicates)}</b> set aside as second entries of works already listed (for example a preprint next to its journal article)</li>` : ""}
       ${nLeft ? `<li><b>${nLeft}</b> left out: ${left.map(([k, l]) => `${L(l)} ${k}`).join(", ")}</li>` : ""}
     </ul>
     ${L(rep.found_by_title) ? `<details><summary>DOIs found by title (${L(rep.found_by_title)}): please check, and consider adding them to ORCID</summary><ul>${li(rep.found_by_title, (x) => `${esc(x.orcid_title)} → <a href="https://doi.org/${esc(x.doi)}" target="_blank" rel="noopener">${esc(x.doi)}</a>`)}</ul></details>` : ""}
     ${nLeft ? `<details><summary>Works left out (${nLeft})</summary><ul>${left.map(([k, l]) => li(l, (t) => `${esc(t || "(untitled)")} <i>(${k})</i>`)).join("")}</ul></details>` : ""}
+    ${L(rep.journal_version) ? `<details><summary>Current DOIs found for works listed under another DOI (${L(rep.journal_version)}): consider adding them to ORCID</summary><ul>${li(rep.journal_version, (x) => `${esc(x.orcid_title)}: ${esc(x.preprint_doi)} → <a href="https://doi.org/${esc(x.doi)}" target="_blank" rel="noopener">${esc(x.doi)}</a>`)}</ul></details>` : ""}
+    ${L(rep.duplicates) ? `<details><summary>Second entries set aside (${L(rep.duplicates)})</summary><ul>${li(rep.duplicates, (t) => esc(t || "(untitled)"))}</ul></details>` : ""}
     ${L(rep.copies) ? `<details><summary>Copies set aside (${L(rep.copies)})</summary><ul>${li(rep.copies, (t) => esc(t || "(untitled)"))}</ul></details>` : ""}
     ${L(rep.not_in_orcid) ? `<details open><summary><b>OpenAlex lists ${L(rep.not_in_orcid)} further article(s) under this ORCID iD that are not on the ORCID record</b></summary>
       <p>They are not included, because OpenAlex sometimes attributes papers to the wrong person. If they are yours, add them to ORCID and run the profile again.</p>

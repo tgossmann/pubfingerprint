@@ -119,6 +119,21 @@ found = _found
     }
     if (!demo && failed && !oa.length)
       throw new Error("Could not reach OpenAlex, which supplies the author lists. Please try again in a few minutes.");
+    // OpenAlex merges a preprint with its journal version and returns that record under the journal DOI, so a batch
+    // can leave preprint DOIs unanswered. Those (and any from a failed batch) are looked up one by one.
+    if (!demo) {
+      const got = new Set(oa.map((w) => String(w.doi || "").toLowerCase().replace(/^https?:\/\/doi\.org\//, "")));
+      const missing = list.filter((d) => !got.has(String(d).toLowerCase())).slice(0, 150);
+      for (let i = 0; i < missing.length; i++) {
+        say(`Checking OpenAlex for DOIs merged into another record (often preprints): ${i + 1} of ${missing.length}…`);
+        const f = encodeURIComponent("doi:" + missing[i]);
+        try {
+          const j = await getJSON(`https://api.openalex.org/works?filter=${f}&per-page=1&select=${sel}` + (mailto ? `&mailto=${encodeURIComponent(mailto)}` : ""));
+          const w = j && j.results && j.results[0];
+          if (w) { w._queried_doi = String(missing[i]).toLowerCase(); oa.push(w); }
+        } catch (e) { /* stays "not found in OpenAlex" */ }
+      }
+    }
     // Completeness check: articles OpenAlex attributes to this ORCID iD that are not on the ORCID record (shown, not used)
     let authorWorks = [];
     if (!demo) {
