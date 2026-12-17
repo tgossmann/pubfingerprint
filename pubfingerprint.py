@@ -367,7 +367,7 @@ class Record:
             rows.append(("Countries per paper", [("1", nc.count(1)), ("2–3", sum(1 < x < 4 for x in nc)), ("≥4", sum(x >= 4 for x in nc))]))
         if any(p["approaches"] for p in P):
             na = [len(set(p["approaches"])) for p in P]
-            rows.append(("Approaches per paper", [(str(k), na.count(k)) for k in sorted(set(na))]))
+            rows.append(("Approaches per paper", [(k, c) for k, c in [("1", na.count(1)), ("2", na.count(2)), ("≥3", sum(x >= 3 for x in na))] if c]))
         disp = display_lines(P)
         lc = Counter(disp[p["line"]] for p in P)
         rows.append(("Research line", sorted(lc.items(), key=lambda x: (x[0].startswith("Other ("), -x[1]))))
@@ -425,19 +425,43 @@ def plot_fingerprint(rec, out):
     import matplotlib.pyplot as plt
     _style(); rows = rec.fingerprint()
     fig, a = plt.subplots(figsize=(7.4, 0.48 * len(rows) + 1.2))
+    unnamed = []   # segments too narrow for their name: listed in a key under the plot
     for r, (lab, parts) in enumerate(rows):
         tot = sum(v for _, v in parts) or 1; left = 0; y = len(rows) - 1 - r
         for k, (nm, v) in enumerate(parts):
             w = v / tot * 100; col = C[k % len(C)]
             a.barh(y, w, left=left, color=col, height=0.62, edgecolor="white", linewidth=1.5)
             if w >= 8:
-                a.text(left + w / 2, y, f"{nm}\n{v}" if w >= 17 else f"{v}", ha="center", va="center",
+                # show the name only where it fits (wrapped onto at most two lines), otherwise just the count
+                import textwrap
+                need = lambda s: 0.95 * max(len(x) for x in s.split("\n")) + 2   # width in % that a label needs
+                name = str(nm)
+                if need(name) > w:
+                    wd = max(8, len(name) // 2)
+                    while len(textwrap.wrap(name, wd)) > 2:   # two lines, never dropping words
+                        wd += 1
+                    name = "\n".join(textwrap.wrap(name, wd))
+                fits = need(name) <= w
+                a.text(left + w / 2, y, f"{name}\n{v}" if fits else f"{v}", ha="center", va="center",
                        fontsize=5.9, color="#0b0b0b" if col == "#eda100" else "white", linespacing=1.0)
+                if not fits:
+                    unnamed.append((lab, col, str(nm), v))
+            else:
+                unnamed.append((lab, col, str(nm), v))
             left += w
         a.text(101, y, f"n={tot}", va="center", fontsize=6.3, color=INK2)
     a.set_yticks(range(len(rows))); a.set_yticklabels([l for l, _ in rows][::-1])
     a.set_xlim(0, 108); a.set_xticks([0, 25, 50, 75, 100]); a.grid(axis="y", visible=False)
     a.set_xlabel("Share (%) — each row is a composition, not a score")
+    if unnamed:
+        from matplotlib.patches import Patch
+        one_row = len({lab for lab, *_ in unnamed}) == 1
+        handles = [Patch(facecolor=col, edgecolor="none", label=(f"{nm} ({v})" if one_row else f"{lab}: {nm} ({v})"))
+                   for lab, col, nm, v in unnamed]
+        title = f"{unnamed[0][0]}, segments too narrow for their name" if one_row else "Segments too narrow for their name"
+        leg = fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.02, 0.0), ncol=2, fontsize=6.3, frameon=False,
+                         handlelength=1.0, handleheight=0.9, columnspacing=1.5, title=title, title_fontsize=6.3)
+        leg._legend_box.align = "left"   # left-aligned title; works in old matplotlib (browser version) too
     _save(fig, out + "_fingerprint")
 
 

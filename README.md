@@ -72,7 +72,7 @@ ORCID mode reads your works and their DOIs, looks up the author lists on Crossre
 Figures 1 and 3 (from the author's curated list):
 
 ```
-python3 pubfingerprint.py --csv examples/example_Gossmann_49plus1.csv --me "Toni I. Gossmann" --out example_output/Gossmann --centre "49 + 1\npapers"
+python3 pubfingerprint.py --csv examples/example_Gossmann_49plus1.csv --me "Toni I. Gossmann" --out example_output/Gossmann
 ```
 
 Figure 2 (two records built the same way from ORCID; the second record is shown in the article with permission):
