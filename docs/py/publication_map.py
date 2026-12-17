@@ -588,7 +588,7 @@ def draw_lines(papers, links, out, centre=None):
     ax.set_xlim(-2.25, 2.25); ax.set_ylim(-2.35, 2.2)
     cross = sum(between.values())
     ax.text(-2.25, -2.33, f"{len(papers)} papers in {len(order)} research lines (circle size \u221d papers). "
-            f"{len(links)} pairs of papers share a co-author other than you;\n{cross} of them connect two lines "
+            f"{len(links)} pairs of papers share a co-author other than the researcher;\n{cross} of them connect two lines "
             f"(grey bands, width \u221d log number of pairs). Large record: lines are shown instead of single papers.",
             fontsize=6.4, color=INK2, va="bottom")
     for ext in MAP_FORMATS:
@@ -654,9 +654,11 @@ def draw(papers, links, out, title=None, centre=None, label_years=True):
                     color=MUTED, rotation=math.degrees(a) + (180 if math.cos(a) < 0 else 0), rotation_mode="anchor")
     ax.set_xlim(-1.95, 1.95); ax.set_ylim(-2.1, 1.95)
     cross = sum(1 for i, j, _ in links if byid[i]["line"] != byid[j]["line"])
-    ax.text(-1.95, -2.08, f"{N} papers (outer ring; size ∝ √authors; grey = year), grouped by research line and ordered by year. "
-            f"{len(links)} pairs share\n≥1 co-author other than you: coloured arcs within a line, grey chords across lines "
-            f"({cross} of {len(links)}); width ∝ number of shared co-authors.", fontsize=6.4, color=INK2, va="bottom")
+    import textwrap
+    note = (f"{N} papers (outer ring; size ∝ √authors; grey = year), grouped by research line and ordered by year. "
+            f"{len(links)} pairs share ≥1 co-author other than the researcher: coloured arcs within a line, grey chords "
+            f"across lines ({cross} of {len(links)}); width ∝ number of shared co-authors.")
+    ax.text(-1.95, -2.08, "\n".join(textwrap.wrap(note, 105)), fontsize=6.4, color=INK2, va="bottom")
     if title:
         ax.set_title(title, fontsize=11, fontweight="bold", loc="left")
     import os
